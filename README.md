@@ -169,4 +169,4 @@ The goal of this project is to demonstrate practical DevOps and Kubernetes skill
 
 ## Author
 
-DevOps / Cloud Engineering Project
+Govindu Uppara
