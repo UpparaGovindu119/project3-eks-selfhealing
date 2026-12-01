@@ -1,172 +1,121 @@
-# Self-Healing FastAPI Service on Amazon EKS
+# Self-Healing FastAPI Service on 【entity-Amazon¦canonical_name=Amazon】 EKS
 
-## Project Overview
+I made this project to run a FastAPI app on 【entity-Amazon¦canonical_name=Amazon】 EKS. I wanted to see how a real app stays alive, scales on its own, and fixes itself when something breaks.
 
-This repository contains my end-to-end Kubernetes deployment on Amazon EKS (`us-east-1`).
+I built a small Python FastAPI service and deployed it in EKS in us-east-1, in a namespace called production-app.
 
-I built a production-style DevOps project covering persistent gp3 storage, Horizontal Pod Autoscaling (HPA), Prometheus and Grafana monitoring, a custom Python self-healing controller (`healer.py`), automated GitHub Actions CI/CD, and AWS cost control.
+---
 
-I developed a Python FastAPI service (`app/main.py`) exposing `/healthz`, `/ready`, and `/metrics`, containerized it with Docker, and deployed it into the `production-app` namespace on the EKS cluster `devops-selfhealing-cluster`.
+## What I used
 
-## AWS Infrastructure
+Python, FastAPI
+Docker
+Kubernetes, 【entity-Amazon¦canonical_name=Amazon】 EKS
+AWS EBS gp3 for storage
+HPA for autoscaling
+Prometheus, Grafana for monitoring
+Metrics Server
+Python Kubernetes API for self-healing
+GitHub Actions for CI/CD
+YAML
 
-- AWS Region: `us-east-1`
-- EKS Cluster: `devops-selfhealing-cluster`
-- Namespace: `production-app`
-- Persistent Storage: AWS EBS gp3
-- PVC Size: `5Gi`
+---
 
-## Application Endpoints
+## What I did in this project
 
-| Endpoint | Purpose |
-|---|---|
-| `/healthz` | Application liveness check |
-| `/ready` | Application readiness check |
-| `/metrics` | Prometheus metrics endpoint |
+First I made a FastAPI app with 3 endpoints:
+- /healthz - to check if app is alive
+- /ready - to check if app is ready
+- /metrics - for Prometheus
 
-## Kubernetes Deployment
+Then I put it in Docker and deployed it to EKS.
 
-The application is deployed using Kubernetes YAML manifests.
-
-Features include:
-
-- Kubernetes Deployment with multiple replicas
+In Kubernetes I used:
+- Deployment with multiple replicas
 - Liveness and readiness probes
 - ClusterIP Service
-- ConfigMap for non-sensitive configuration
-- Kubernetes Secret for sensitive configuration
-- Persistent Volume Claim
-- Kubernetes RBAC for the healer
+- ConfigMap for normal config
+- Secret for sensitive config
+- PVC of 5Gi with EBS gp3 storage
+- RBAC for healer
 
-## Persistent Storage
+For scaling, I used HPA:
+- Minimum 2 replicas
+- Maximum 5 replicas
+- Target CPU 70%
+So when CPU goes high, it adds pods on its own.
 
-Configured a `5Gi` AWS EBS `gp3` PersistentVolumeClaim to provide persistent block storage through the AWS EBS CSI driver.
+For monitoring, I used Prometheus and Grafana. Prometheus collects metrics from /metrics. Grafana shows them in dashboards.
 
-## Horizontal Pod Autoscaling
+---
 
-Configured Kubernetes HPA with:
+## My self-healing controller - healer.py
 
-- Minimum replicas: 2
-- Maximum replicas: 5
-- Target CPU utilization: 70%
+Normal Kubernetes liveness probe restarts a container inside the same pod. But sometimes a pod keeps failing again and again, and it needs to be deleted.
 
-HPA automatically adjusts the application replica count based on CPU utilization.
+So I made my own healer in Python - healer/healer.py
 
-## Monitoring and Observability
+What it does:
+1. It watches pods in production-app namespace
+2. It checks container waiting reasons
+3. It checks restart count
+4. If restarts go above 5, it treats that pod as broken
+5. It deletes that broken pod using Kubernetes API
+6. Then ReplicaSet creates a new fresh pod
 
-### Prometheus
+For safety, I used a separate ServiceAccount with limited RBAC. It does dry-run checks first. I tested it with a fake failing pod called healer-sim-crash, not with real healthy pods.
 
-- Collects application metrics.
-- Uses ServiceMonitor to discover the FastAPI Kubernetes Service.
-- Scrapes the `/metrics` endpoint.
+---
 
-### Grafana
+## CI/CD
 
-- Visualizes application metrics through dashboards.
-- Uses ConfigMap-based dashboard provisioning.
+I used GitHub Actions - .github/workflows/ci-cd.yaml
 
-### Metrics Server
+When I push code to main branch, it builds the Docker image and deploys it to EKS automatically.
 
-Provides CPU and memory resource metrics to Kubernetes and supports HPA functionality.
+---
 
-## Custom Python Self-Healing Controller
+## Files
 
-Developed `healer/healer.py`, a custom Python-based Kubernetes pod health watcher.
+    project3-eks-selfhealing/
+    app/main.py
+    healer/healer.py
+    k8s/ - namespace, configmap, secret, pvc, deployment, service, hpa, rbac
+    monitoring/ - servicemonitor, grafana dashboard
+    Dockerfile
+    requirements.txt
 
-### Problem
+---
 
-Standard Kubernetes liveness probes restart unhealthy containers inside their existing pods. However, repeated failures and certain pod-level problems may require additional remediation.
+## Before and after - Time and Cost
 
-### Solution
+Before, if a pod crashed, I had to check it manually, delete it, and wait. If traffic went high, I had to add replicas manually. If I didn't check, app could stay down for a long time.
 
-The custom healer:
+After this project, HPA adds pods on its own when CPU is high, and healer deletes broken pods on its own. Prometheus and Grafana show me what is happening, so I don't have to guess.
 
-1. Watches pods in the `production-app` namespace.
-2. Inspects container waiting reasons.
-3. Checks container restart counts.
-4. Uses `MAX_RESTARTS_THRESHOLD=5`.
-5. Identifies configured unhealthy pod conditions.
-6. Deletes eligible broken pods through the Kubernetes API.
-7. Allows the ReplicaSet to create replacement pods.
+Time saved: I don't have to sit and watch pods all the time. Fixing a broken pod now takes seconds, not manual checking.
+Cost saved: This is a learning project, so I can't say an exact cost number. But HPA only adds pods when needed, and removes them when load is low. So I don't pay for extra pods all the time. Also because problems get fixed fast, downtime is less.
 
-### Safety and Testing
+---
 
-- Uses a dedicated Kubernetes ServiceAccount.
-- Uses scoped RBAC permissions.
-- Performs dry-run checks before remediation.
-- Tested detection using a simulated failing pod named `healer-sim-crash`.
-- Avoids intentionally targeting healthy production replicas during testing.
+## What I learnt
 
-## CI/CD Pipeline
+- How to deploy an app on EKS in real life
+- How Deployments, Services, Pods, Probes actually work
+- How to use EBS gp3 storage in Kubernetes
+- How HPA works with CPU
+- How to monitor with Prometheus and Grafana
+- How to write my own Python controller using Kubernetes API
+- How to use ServiceAccount and RBAC safely
+- How to automate deploy with GitHub Actions
 
-Implemented GitHub Actions automation using:
+---
 
-`.github/workflows/ci-cd.yaml`
+## About me
 
-The workflow automates the application build, Docker image creation, and deployment to Amazon EKS when changes are pushed to the `main` branch.
+I am Govindu Uppara from Hyderabad.
+I am looking for a DevOps Intern / Junior DevOps role.
+I can join immediately.
 
-## Project Structure
-
-```text
-project3-eks-selfhealing/
-├── .github/
-│   └── workflows/
-│       └── ci-cd.yaml
-├── app/
-│   └── main.py
-├── healer/
-│   └── healer.py
-├── k8s/
-│   ├── 00-namespace.yaml
-│   ├── 01-configmap.yaml
-│   ├── 02-secret.yaml
-│   ├── 03-pvc.yaml
-│   ├── 04-deployment.yaml
-│   ├── 05-service.yaml
-│   ├── 06-hpa.yaml
-│   └── 07-rbac.yaml
-├── monitoring/
-│   ├── servicemonitor.yaml
-│   └── grafana-dashboard-cm.yaml
-├── Dockerfile
-├── requirements.txt
-└── README.md
-```
-
-## Technologies Used
-
-| Category | Technologies |
-|---|---|
-| Cloud | AWS |
-| Containerization | Docker |
-| Orchestration | Kubernetes, Amazon EKS |
-| Application | Python, FastAPI |
-| Storage | AWS EBS gp3 |
-| Autoscaling | Kubernetes HPA |
-| Monitoring | Prometheus, Grafana |
-| Resource Metrics | Metrics Server |
-| Automation | Python, Kubernetes API |
-| Security | Kubernetes RBAC |
-| CI/CD | GitHub Actions |
-| Configuration | YAML |
-
-## Key Learnings
-
-- Deploying containerized applications on Amazon EKS.
-- Managing Kubernetes Deployments, Services, and Pods.
-- Configuring persistent storage using AWS EBS.
-- Implementing automatic scaling using HPA.
-- Monitoring metrics using Prometheus and Grafana.
-- Understanding Kubernetes probes and pod failure scenarios.
-- Developing a custom Python self-healing controller.
-- Configuring Kubernetes ServiceAccounts and RBAC.
-- Automating CI/CD workflows using GitHub Actions.
-- Understanding AWS resource management and cost optimization.
-
-## Project Goal
-
-The goal of this project is to demonstrate practical DevOps and Kubernetes skills by building a monitored, scalable, and self-healing application deployment on Amazon EKS.
-
-## Author
-
-Govindu Uppara
+LinkedIn: linkedin.com/in/govindu-uppara-771a5822a
+GitHub: github.com/UpparaGovindu119
